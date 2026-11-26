@@ -1,10 +1,12 @@
 "use client";
 
-import { Download, FileText, MessageCircle, Trash2 } from "lucide-react";
+import { Download, FileText, Mail, MessageCircle, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { deleteApplicantAction, setApplicationAction } from "@/app/admin/career-actions";
+import { EmailComposer, type Recipient } from "@/components/admin/EmailComposer";
 import { AVAILABILITY, COMMITMENT, countryName, PAYOUT_METHODS } from "@/lib/countries";
+import { STATUS_LABEL, STATUS_TONE, isEmailStatus } from "@/lib/email-status";
 
 export type Row = {
   id: number;
@@ -28,6 +30,8 @@ export type Row = {
   availability: string;
   cv_url: string;
   cv_name: string;
+  last_email_status: string | null;
+  last_email_at: string | null;
 };
 
 const STATUSES = ["submitted", "reviewing", "interview", "hired", "rejected"] as const;
@@ -41,7 +45,16 @@ export function ApplicationList({ rows }: { rows: Row[] }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [notes, setNotes] = useState<Record<number, string>>({});
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [composing, setComposing] = useState<Recipient[] | null>(null);
   const [pending, start] = useTransition();
+
+  const toggle = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   const shown = useMemo(
     () =>
@@ -106,11 +119,54 @@ export function ApplicationList({ rows }: { rows: Row[] }) {
         <span className="ml-auto font-mono text-xs text-dim">{shown.length} of {rows.length}</span>
       </div>
 
+      {/* Only appears once something is ticked, so the usual view is unchanged. */}
+      {selected.size > 0 && (
+        <div className="sticky top-2 z-30 mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-cyan/40 bg-cyan/[0.06] p-3 backdrop-blur">
+          <span className="text-sm font-medium">
+            {selected.size} applicant{selected.size === 1 ? "" : "s"} selected
+          </span>
+          <button
+            onClick={() =>
+              setComposing(
+                rows
+                  .filter((r) => selected.has(r.applicant_id))
+                  .map((r) => ({ applicantId: r.applicant_id, name: r.full_name, email: r.email })),
+              )
+            }
+            className="admin-btn"
+          >
+            <Mail className="h-4 w-4" /> Email selected
+          </button>
+          <button onClick={() => setSelected(new Set())} className="admin-btn">
+            Clear selection
+          </button>
+        </div>
+      )}
+
+      {composing && (
+        <EmailComposer
+          recipients={composing}
+          onClose={() => {
+            setComposing(null);
+            setSelected(new Set());
+            router.refresh();
+          }}
+        />
+      )}
+
       <div className="mt-5 space-y-3">
         {shown.map((r) => (
           <div key={r.id} className="rounded-2xl border border-line bg-bg-2 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
+              <div className="flex min-w-0 gap-3">
+                <input
+                  type="checkbox"
+                  checked={selected.has(r.applicant_id)}
+                  onChange={() => toggle(r.applicant_id)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-current"
+                  aria-label={`Select ${r.full_name}`}
+                />
+                <div className="min-w-0">
                 <div className="font-medium">
                   {r.full_name}
                   {r.preferred_name && r.preferred_name !== r.full_name && (
@@ -124,8 +180,27 @@ export function ApplicationList({ rows }: { rows: Row[] }) {
                   {" · "}
                   applied {new Date(r.created_at).toLocaleDateString()}
                 </div>
+                {r.last_email_status && (
+                  <div className="mt-1.5 flex items-center gap-2 text-xs">
+                    <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                      isEmailStatus(r.last_email_status) ? STATUS_TONE[r.last_email_status] : "border-line text-muted"
+                    }`}>
+                      {isEmailStatus(r.last_email_status) ? STATUS_LABEL[r.last_email_status] : r.last_email_status}
+                    </span>
+                    <span className="text-dim">
+                      emailed {r.last_email_at ? new Date(r.last_email_at).toLocaleDateString() : ""}
+                    </span>
+                  </div>
+                )}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setComposing([{ applicantId: r.applicant_id, name: r.full_name, email: r.email }])}
+                  className="admin-btn"
+                >
+                  <Mail className="h-4 w-4" /> Email
+                </button>
                 {r.whatsapp && (
                   <a href={waLink(r.whatsapp)} target="_blank" rel="noreferrer" className="admin-btn">
                     <MessageCircle className="h-4 w-4" /> {r.whatsapp}

@@ -1,4 +1,4 @@
-import { Briefcase, ExternalLink, Inbox, KeyRound, LayoutDashboard, LogOut, Settings, Users, Wallet } from "lucide-react";
+import { Briefcase, ExternalLink, Inbox, KeyRound, LayoutDashboard, LogOut, Mail, Settings, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -36,6 +36,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
           </Link>
           <Link href="/admin/payouts" className={item}>
             <Wallet className="h-4 w-4" /> Payouts
+          </Link>
+          <Link href="/admin/emails" className={item}>
+            <Mail className="h-4 w-4" /> Emails
           </Link>
           <div className="mono-label hidden px-3 pb-1 pt-5 md:block">Content</div>
           {SECTIONS.map((s) => (

@@ -14,7 +14,7 @@ An immersive portfolio built with Next.js 16, React Three Fiber and a small admi
 - **VR Lab** at `/vr` (the headset button in the top bar and hero): a WebXR gallery (`@react-three/xr`) of the projects around a particle brain. On desktop you drag to look around and click a project to open it. In the Meta Quest browser, **Enter VR** lets you point at a project and pull the trigger to open it. On `localhost` a Quest 3 emulator is installed for testing.
 - **SEO and visibility:** sitemap, robots, per-page canonical URLs and share images (`opengraph-image`), schema.org JSON-LD (Person, WebSite, VideoGame/CreativeWork, ScholarlyArticle, SoftwareApplication, breadcrumbs), a page per publication at `/research/<id>` with Google Scholar `citation_*` tags, `/llms.txt` for AI assistants, and Vercel Analytics.
 - **Career portal at `/career`** (served at `career.diaspafra.org`): open roles, a three-step application that takes about a minute, CV upload, and an applicant dashboard with onboarding, weekly payout status and payout history. Light or dark, switchable. It shares this project's database.
-- **Admin at `/admin`:** edit every section, upload images, videos and `.glb` models to Vercel Blob, read messages, post job openings, read applications, record weekly payouts, and change credentials. Saving publishes immediately.
+- **Admin at `/admin`:** edit every section, upload images, videos and `.glb` models to Vercel Blob, read messages, post job openings, read applications, email applicants through Resend, record weekly payouts, and change credentials. Saving publishes immediately.
 
 ## Environment variables
 
@@ -28,6 +28,13 @@ An immersive portfolio built with Next.js 16, React Three Fiber and a small admi
 | `NEXT_PUBLIC_SITE_URL` | Optional. Canonical URL for metadata and API examples. |
 | `NEXT_PUBLIC_CAREER_URL` | Optional. Canonical URL of the career portal (default `https://career.diaspafra.org`). |
 | `NEXT_PUBLIC_CAREER_HOST` | Optional. Host(s) that serve the career portal at their root, comma-separated (default `career.diaspafra.org`; any `career.*` host also works). |
+| `RESEND_API_KEY` | Sending applicant emails. Set automatically by the Vercel Resend integration. |
+| `RESEND_EMAIL_DOMAIN` | Set by the same integration; used to build the default sender address. |
+| `CAREER_EMAIL_FROM` | Optional. Sender, default `DiaspAfra Human Resources <hr@$RESEND_EMAIL_DOMAIN>`. Must be a domain verified in Resend. |
+| `CAREER_EMAIL_BCC` | Optional. Address blind-copied on every applicant email. Never shown to recipients. |
+| `CAREER_EMAIL_REPLY_TO` | Optional. Reply-To address. Left unset until a mailbox exists; it is ignored if it matches the BCC address. |
+| `CAREER_EMAIL_DRY_RUN` | `1` (the default) renders and records emails without sending. Set to `0` to send for real. |
+| `RESEND_WEBHOOK_SECRET` | Signing secret for `/api/career/email/webhook`. Without it no delivery events are accepted and emails stay at "Accepted". |
 | `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` | Optional. Verification codes from Google Search Console and Bing Webmaster Tools. |
 | `NEXT_PUBLIC_QUDMI_MODEL_URL` | Optional. QUDMI ONNX URL (defaults to the Hugging Face `quddusr/qudmi` weights). |
 | `QUD1_BASE_URL` / `QUD1_API_KEY` | Optional. Qud-1's own fine-tuned weights on a Hugging Face Space (`https://quddusr-qud-1.hf.space/v1`); tried first. See `training/qud-1`. `QUD1_START_TIMEOUT` (seconds, default 12) sets how long to wait for a sleeping Space. |
@@ -59,7 +66,22 @@ What the portal does:
 - `/career/dashboard` shows the onboarding checklist, this week's payout and its status, the next Tuesday payout date, the amount paid to date, the hours logged, every application with its status, the full payout history, and an editor for their details.
 - **Admin → Openings** posts and edits roles; **Applications** lists everyone with their details, CV, a WhatsApp link, a status (submitted, reviewing, interview, hired, rejected), private notes and a CSV export; **Payouts** records a weekly payout per person or generates pending payouts for everyone marked hired, and flips each between pending, processing and paid.
 
-Career data lives in `career_jobs`, `career_applicants`, `career_applications` and `career_payouts`, created on first use like the rest of the schema. Applicant sessions use their own `qud_career` cookie, separate from the admin session.
+Career data lives in `career_jobs`, `career_applicants`, `career_applications`, `career_payouts`, `career_emails` and `career_email_events`, created on first use like the rest of the schema. Applicant sessions use their own `qud_career` cookie, separate from the admin session.
+
+### Emailing applicants
+
+**Admin → Applications** has a **Email** button on each card and a checkbox for picking several. Three templates — congratulations/progressing, interview invitation (date, time, Google Meet link) and a custom message — are personalised per recipient with `{{preferred_name}}`, `{{full_name}}`, `{{job_title}}`, `{{status}}`, `{{interview_date}}`, `{{interview_time}}` and `{{meet_link}}`. Every send is previewed first, and sending to more than one person needs a confirmation listing every recipient. Each applicant gets a separate email, so nobody sees anyone else's address. **Admin → Emails** is the full log.
+
+Safety rails worth knowing:
+
+- `CAREER_EMAIL_DRY_RUN` is **on unless set to `0`**: emails render and are recorded, but nothing is sent.
+- The BCC address is attached server-side and never appears in the composer, the preview or any response. A Reply-To that matches it is ignored, so it can't leak.
+- Each press of Send mints one attempt id per recipient, used as the Resend idempotency key and held unique in the database. A double click or a retried request lands on the same row; a later send — a rescheduled interview, say — is a new attempt with its own record, so resending is never blocked.
+- `sent` means **Resend accepted the request**, not that anything arrived. Only an `email.delivered` webhook sets `delivered`. Statuses move forward only, except `bounced`, `complained` and `failed`, which settle it.
+
+Set up sending in Resend: verify the sending domain, then add the webhook endpoint `https://career.diaspafra.org/api/career/email/webhook` with the events `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained` and `email.failed`, and put its signing secret in `RESEND_WEBHOOK_SECRET`. Events are verified against the raw request body and deduplicated by their Svix id, so a replayed notification can't change a record twice.
+
+> Build with `DATABASE_URL` present. Building without it bakes the "no openings" state into the static shell of `/career`, which then disagrees with the live data. Vercel always builds with the project's environment, so this only bites local builds.
 
 ## Development
 

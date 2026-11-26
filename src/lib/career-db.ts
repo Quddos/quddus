@@ -73,6 +73,23 @@ export type Payout = {
   created_at: string;
 };
 
+export type EmailRow = {
+  id: number;
+  attempt_id: string;
+  applicant_id: number | null;
+  application_id: number | null;
+  to_email: string;
+  to_name: string;
+  template: string;
+  subject: string;
+  status: string;
+  provider_id: string;
+  error: string;
+  sent_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
 let ready: Promise<void> | null = null;
 
 // Created on first use, exactly like the portfolio tables, so a fresh database
@@ -152,6 +169,41 @@ export function ensureCareerSchema() {
       note text NOT NULL DEFAULT '',
       paid_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now()
+    )`;
+    // Sent emails. One row per send attempt: a rescheduled invitation is a new
+    // attempt, so the audit trail keeps both. The applicant link is cleared
+    // rather than cascaded, so deleting an applicant leaves the record of what
+    // was sent to them intact.
+    await q`CREATE TABLE IF NOT EXISTS career_emails (
+      id serial PRIMARY KEY,
+      attempt_id text NOT NULL UNIQUE,
+      applicant_id integer REFERENCES career_applicants(id) ON DELETE SET NULL,
+      application_id integer REFERENCES career_applications(id) ON DELETE SET NULL,
+      to_email text NOT NULL,
+      to_name text NOT NULL DEFAULT '',
+      template text NOT NULL DEFAULT 'custom',
+      subject text NOT NULL DEFAULT '',
+      html text NOT NULL DEFAULT '',
+      text text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'queued',
+      provider_id text NOT NULL DEFAULT '',
+      error text NOT NULL DEFAULT '',
+      sent_by text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`;
+    await q`CREATE INDEX IF NOT EXISTS career_emails_applicant
+      ON career_emails (applicant_id, created_at DESC)`;
+    await q`CREATE INDEX IF NOT EXISTS career_emails_provider
+      ON career_emails (provider_id)`;
+    // Every webhook delivery we have already handled, keyed by its Svix id, so
+    // a replayed notification cannot change a record twice.
+    await q`CREATE TABLE IF NOT EXISTS career_email_events (
+      event_id text PRIMARY KEY,
+      email_id integer REFERENCES career_emails(id) ON DELETE CASCADE,
+      type text NOT NULL DEFAULT '',
+      occurred_at timestamptz,
+      received_at timestamptz NOT NULL DEFAULT now()
     )`;
     await seedFirstJob(q);
   })().catch((err) => {
